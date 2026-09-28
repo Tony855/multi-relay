@@ -1,0 +1,604 @@
+{% extends "base.html" %}
+{% block title %}规则管理 - WireGuard 中继{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-4">
+  <div class="col-md-3">
+    <div class="card stat-card border-0 shadow-sm">
+      <div class="card-body">
+        <div class="text-muted small">CPU</div>
+        <div class="fs-4 fw-bold" id="cpu">0%</div>
+        <div class="progress mt-2" style="height:4px;">
+          <div class="progress-bar" id="cpu-bar" style="width:0%"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card stat-card border-0 shadow-sm">
+      <div class="card-body">
+        <div class="text-muted small">内存</div>
+        <div class="fs-4 fw-bold" id="mem">0%</div>
+        <div class="progress mt-2" style="height:4px;">
+          <div class="progress-bar bg-info" id="mem-bar" style="width:0%"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card stat-card border-0 shadow-sm">
+      <div class="card-body">
+        <div class="text-muted small">运行时间</div>
+        <div class="fs-5 fw-bold" id="uptime">-</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card stat-card border-0 shadow-sm">
+      <div class="card-body">
+        <div class="text-muted small">服务</div>
+        <div class="small" id="services">-</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card border-0 shadow-sm mb-4 bg-primary text-white">
+  <div class="card-body">
+    <div class="row">
+      <div class="col-md-6">
+        <div class="small opacity-75">上传</div>
+        <div class="fs-4 fw-bold" id="upload">0 bps</div>
+        <div class="small opacity-75">累计 <span id="total-up">0 B</span></div>
+      </div>
+      <div class="col-md-6">
+        <div class="small opacity-75">下载</div>
+        <div class="fs-4 fw-bold" id="download">0 bps</div>
+        <div class="small opacity-75">累计 <span id="total-down">0 B</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card border-0 shadow-sm">
+  <div class="card-header bg-white">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+      <h5 class="mb-0">
+        <i class="bi bi-funnel me-2"></i>转发规则
+        <span class="badge bg-secondary" id="rule-count">{{ rules|length }}</span>
+      </h5>
+      <div class="d-flex gap-2 flex-wrap">
+        <div class="input-group input-group-sm" style="width: 240px;">
+          <span class="input-group-text"><i class="bi bi-search"></i></span>
+          <input type="text" class="form-control" id="search-input"
+                 placeholder="搜索名称/IP/端口  (Ctrl+/)" autocomplete="off">
+          <button class="btn btn-outline-secondary" type="button"
+                  onclick="clearSearch()" title="清除">
+            <i class="bi bi-x"></i>
+          </button>
+        </div>
+        <select class="form-select form-select-sm" id="sort-select" style="width: auto;">
+          <option value="id-asc">ID ↑</option>
+          <option value="id-desc">ID ↓</option>
+          <option value="name-asc">名称 ↑</option>
+          <option value="name-desc">名称 ↓</option>
+          <option value="status-asc">状态（启用优先）</option>
+        </select>
+        <button class="btn btn-sm btn-outline-warning" onclick="showChangePassword()" title="修改密码">
+          <i class="bi bi-key"></i>
+        </button>
+        <button class="btn btn-sm btn-outline-secondary" onclick="exportRules()" title="导出为 JSON">
+          <i class="bi bi-download"></i>
+        </button>
+        <button class="btn btn-sm btn-outline-secondary" onclick="reloadAll()" title="重新加载 iptables">
+          <i class="bi bi-arrow-repeat"></i> 重载
+        </button>
+        <button class="btn btn-sm btn-primary" onclick="showAdd()">
+          <i class="bi bi-plus-circle"></i> 添加
+        </button>
+      </div>
+    </div>
+
+    <div class="alert alert-info d-none mt-2 mb-0 py-2 d-flex align-items-center flex-wrap gap-2"
+         id="bulk-bar" role="alert">
+      <span class="me-2">已选 <strong id="selected-count">0</strong> 项</span>
+      <button class="btn btn-sm btn-success" onclick="bulkToggle(true)">
+        <i class="bi bi-play-fill"></i> 启用
+      </button>
+      <button class="btn btn-sm btn-warning" onclick="bulkToggle(false)">
+        <i class="bi bi-pause-fill"></i> 禁用
+      </button>
+      <button class="btn btn-sm btn-danger" onclick="bulkDelete()">
+        <i class="bi bi-trash"></i> 删除
+      </button>
+      <button class="btn btn-sm btn-outline-secondary ms-auto" onclick="clearSelection()">
+        取消选择
+      </button>
+    </div>
+  </div>
+
+  <div class="table-responsive">
+    <table class="table table-hover mb-0 align-middle">
+      <thead class="table-light">
+        <tr>
+          <th style="width: 40px;">
+            <input type="checkbox" class="form-check-input" id="check-all"
+                   onclick="toggleAll(this)">
+          </th>
+          <th>ID</th><th>名称</th><th>监听</th><th>目标</th>
+          <th>协议</th><th>实时</th><th>累计</th><th>状态</th><th>操作</th>
+        </tr>
+      </thead>
+      <tbody id="rules-body">
+      {% for r in rules %}
+        <tr data-id="{{ r.id }}">
+          <td>
+            <input type="checkbox" class="form-check-input row-check"
+                   data-id="{{ r.id }}" onclick="toggleOne(this)">
+          </td>
+          <td class="fw-bold">#{{ r.id }}</td>
+          <td>
+            <div>{{ r.name }}</div>
+            {% if r.description %}<small class="text-muted">{{ r.description }}</small>{% endif %}
+          </td>
+          <td><code>{{ r.listen }}</code></td>
+          <td><code>{{ r.target }}</code></td>
+          <td><span class="badge bg-{{ 'info' if r.protocol == 'udp' else 'secondary' }}">{{ r.protocol|upper }}</span></td>
+          <td class="mono" id="speed-{{ r.id }}">{{ r.speed }}</td>
+          <td class="mono" id="total-{{ r.id }}">{{ r.total }}</td>
+          <td>
+            {% if r.enabled %}
+            <span class="badge bg-success">启用</span>
+            {% else %}
+            <span class="badge bg-danger">禁用</span>
+            {% endif %}
+          </td>
+          <td class="text-nowrap">
+            <button class="btn btn-sm btn-outline-primary" title="编辑"
+                    onclick="editRule({{ r.id }})">
+              <i class="bi bi-pencil"></i>
+            </button>
+            <button class="btn btn-sm btn-outline-{{ 'warning' if r.enabled else 'success' }}"
+                    title="{{ '禁用' if r.enabled else '启用' }}"
+                    onclick="toggleRule({{ r.id }}, {{ 'false' if r.enabled else 'true' }})">
+              <i class="bi bi-{{ 'pause' if r.enabled else 'play' }}"></i>
+            </button>
+            <button class="btn btn-sm btn-outline-secondary" title="复制为新规则"
+                    onclick="cloneRule({{ r.id }})">
+              <i class="bi bi-files"></i>
+            </button>
+            <button class="btn btn-sm btn-outline-danger" title="删除"
+                    onclick="delRule({{ r.id }})">
+              <i class="bi bi-trash"></i>
+            </button>
+          </td>
+        </tr>
+      {% else %}
+        <tr id="empty-row"><td colspan="10" class="text-center py-5 text-muted">
+          <i class="bi bi-inbox display-6 d-block mb-2"></i>暂无规则
+        </td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="modal fade" id="ruleModal" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="modal-title">添加规则</h5>
+        <button class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="f-id">
+        <div class="row">
+          <div class="col-md-6 mb-3">
+            <label class="form-label">名称 <span class="text-danger">*</span></label>
+            <input id="f-name" class="form-control" required maxlength="50">
+          </div>
+          <div class="col-md-6 mb-3">
+            <label class="form-label">协议 <span class="text-danger">*</span></label>
+            <select id="f-protocol" class="form-select">
+              <option value="udp">UDP</option>
+              <option value="tcp">TCP</option>
+            </select>
+          </div>
+        </div>
+        <div class="row">
+          <div class="col-md-6 mb-3">
+            <label class="form-label">监听 IP</label>
+            <input id="f-listen-ip" class="form-control" value="0.0.0.0/0">
+          </div>
+          <div class="col-md-6 mb-3">
+            <label class="form-label">监听端口 <span class="text-danger">*</span></label>
+            <input id="f-listen-port" type="number" min="1" max="65535"
+                   class="form-control" value="51620">
+          </div>
+        </div>
+        <div class="row">
+          <div class="col-md-6 mb-3">
+            <label class="form-label">目标 IP <span class="text-danger">*</span></label>
+            <input id="f-target-ip" class="form-control">
+          </div>
+          <div class="col-md-6 mb-3">
+            <label class="form-label">目标端口 <span class="text-danger">*</span></label>
+            <input id="f-target-port" type="number" min="1" max="65535"
+                   class="form-control" value="51620">
+          </div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">描述</label>
+          <input id="f-description" class="form-control" maxlength="200">
+        </div>
+        <div class="form-check form-switch">
+          <input class="form-check-input" type="checkbox" id="f-enabled" checked>
+          <label class="form-check-label" for="f-enabled">启用</label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+        <button class="btn btn-primary" id="btn-save" onclick="saveRule()">
+          <span class="spinner-border spinner-border-sm d-none" id="save-spinner"></span>
+          <span id="save-text">保存</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="confirmModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">确认操作</h5>
+        <button class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body" id="confirm-body">确定吗？</div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+        <button class="btn btn-danger" id="confirm-ok">确定</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const ALL_RULES = {{ rules|tojson }};
+const State = { search: '', sort: 'id-asc', selected: new Set() };
+const RULE_MAP = new Map();
+ALL_RULES.forEach(r => RULE_MAP.set(r.id, r));
+
+function toast(msg, type) {
+  type = type || 'info';
+  let c = document.getElementById('toast-container');
+  if (!c) {
+    c = document.createElement('div');
+    c.id = 'toast-container';
+    c.className = 'toast-container position-fixed top-0 end-0 p-3';
+    c.style.zIndex = '9999';
+    document.body.appendChild(c);
+  }
+  const icons = { success:'check-circle-fill', error:'x-circle-fill', warning:'exclamation-triangle-fill', info:'info-circle-fill' };
+  const colors = { success:'success', error:'danger', warning:'warning', info:'primary' };
+  const el = document.createElement('div');
+  el.className = 'toast align-items-center text-bg-' + colors[type] + ' border-0';
+  el.setAttribute('role', 'alert');
+  el.innerHTML = '<div class="d-flex"><div class="toast-body"><i class="bi bi-' + icons[type] + ' me-2"></i>' + msg + '</div><button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button></div>';
+  c.appendChild(el);
+  const t = new bootstrap.Toast(el, { delay: 4000 });
+  t.show();
+  el.addEventListener('hidden.bs.toast', function() { el.remove(); });
+}
+
+async function api(url, method, body) {
+  method = method || 'GET';
+  const opts = { method: method, headers: { 'Content-Type': 'application/json' } };
+  if (body !== undefined) opts.body = JSON.stringify(body);
+  const r = await fetch(url, opts);
+  let data = {};
+  try { data = await r.json(); } catch (_) {}
+  if (!r.ok || data.status === 'error') throw new Error(data.message || ('HTTP ' + r.status));
+  return data;
+}
+
+async function refreshStatus() {
+  try {
+    const { data } = await api('/api/system/status');
+    document.getElementById('cpu').textContent = data.cpu_percent + '%';
+    document.getElementById('cpu-bar').style.width = data.cpu_percent + '%';
+    document.getElementById('mem').textContent = data.memory_percent + '%';
+    document.getElementById('mem-bar').style.width = data.memory_percent + '%';
+    document.getElementById('uptime').textContent = data.uptime;
+    document.getElementById('services').innerHTML =
+      '<span class="badge bg-' + (data.web_active ? 'success' : 'danger') + ' me-1">Web</span>' +
+      '<span class="badge bg-' + (data.nginx_active ? 'success' : 'danger') + '">Nginx</span>';
+    if (data.interface) {
+      document.getElementById('upload').textContent = data.interface.upload_formatted;
+      document.getElementById('download').textContent = data.interface.download_formatted;
+      document.getElementById('total-up').textContent = data.interface.total_upload_formatted;
+      document.getElementById('total-down').textContent = data.interface.total_download_formatted;
+    }
+  } catch (e) {}
+}
+
+async function refreshStats() {
+  try {
+    const { data } = await api('/api/stats');
+    for (const rid in data) {
+      const s = data[rid];
+      const sp = document.getElementById('speed-' + rid);
+      const tot = document.getElementById('total-' + rid);
+      if (sp) sp.textContent = s.current_formatted;
+      if (tot) tot.textContent = s.bytes_formatted;
+    }
+  } catch (e) {}
+}
+
+function applyFilterSort() {
+  const rows = Array.from(document.querySelectorAll('#rules-body tr[data-id]'));
+  const kw = State.search.trim().toLowerCase();
+  const visible = rows.filter(function(row) {
+    if (!kw) return true;
+    const r = RULE_MAP.get(parseInt(row.dataset.id, 10));
+    if (!r) return false;
+    const hay = [r.name, r.listen, r.target, r.protocol, r.description || ''].join(' ').toLowerCase();
+    return hay.indexOf(kw) !== -1;
+  });
+  const parts = State.sort.split('-');
+  const key = parts[0], dir = parts[1];
+  visible.sort(function(a, b) {
+    const ra = RULE_MAP.get(parseInt(a.dataset.id, 10));
+    const rb = RULE_MAP.get(parseInt(b.dataset.id, 10));
+    let va, vb;
+    if (key === 'id') { va = ra.id; vb = rb.id; }
+    else if (key === 'name') { va = ra.name; vb = rb.name; }
+    else { va = ra.enabled ? 0 : 1; vb = rb.enabled ? 0 : 1; }
+    if (va < vb) return dir === 'asc' ? -1 : 1;
+    if (va > vb) return dir === 'asc' ? 1 : -1;
+    return 0;
+  });
+  const tbody = document.getElementById('rules-body');
+  rows.forEach(function(r) { r.style.display = 'none'; });
+  visible.forEach(function(r) { r.style.display = ''; tbody.appendChild(r); });
+  const emptyRow = document.getElementById('empty-row');
+  if (emptyRow) emptyRow.style.display = visible.length === 0 ? '' : 'none';
+}
+
+document.getElementById('search-input').addEventListener('input', function(e) {
+  State.search = e.target.value; applyFilterSort();
+});
+document.getElementById('sort-select').addEventListener('change', function(e) {
+  State.sort = e.target.value; applyFilterSort();
+});
+function clearSearch() {
+  document.getElementById('search-input').value = '';
+  State.search = ''; applyFilterSort();
+}
+
+function toggleAll(cb) {
+  document.querySelectorAll('#rules-body tr[data-id] .row-check').forEach(function(b) {
+    if (b.closest('tr').style.display !== 'none') {
+      b.checked = cb.checked;
+      const id = parseInt(b.dataset.id, 10);
+      if (cb.checked) State.selected.add(id); else State.selected.delete(id);
+    }
+  });
+  updateBulkBar();
+}
+function toggleOne(cb) {
+  const id = parseInt(cb.dataset.id, 10);
+  if (cb.checked) State.selected.add(id); else State.selected.delete(id);
+  updateBulkBar();
+}
+function clearSelection() {
+  State.selected.clear();
+  document.querySelectorAll('.row-check').forEach(function(b) { b.checked = false; });
+  document.getElementById('check-all').checked = false;
+  updateBulkBar();
+}
+function updateBulkBar() {
+  const n = State.selected.size;
+  document.getElementById('bulk-bar').classList.toggle('d-none', n === 0);
+  document.getElementById('selected-count').textContent = n;
+}
+async function bulkToggle(enabled) {
+  const ids = Array.from(State.selected);
+  if (!ids.length) return;
+  if (!confirm('确认将 ' + ids.length + ' 条规则' + (enabled ? '启用' : '禁用') + '？')) return;
+  let ok = 0, fail = 0;
+  for (const id of ids) {
+    try { await api('/api/rules/' + id + '/toggle', 'POST', { enabled: enabled }); ok++; } catch (e) { fail++; }
+  }
+  toast(ok ? ('已操作 ' + ok + ' 条' + (fail ? '（失败 ' + fail + '）' : '')) : ('失败 ' + fail + ' 条'), fail ? 'warning' : 'success');
+  setTimeout(function() { location.reload(); }, 800);
+}
+async function bulkDelete() {
+  const ids = Array.from(State.selected);
+  if (!ids.length) return;
+  if (!confirm('确认删除这 ' + ids.length + ' 条规则？不可撤销。')) return;
+  let ok = 0, fail = 0;
+  for (const id of ids) {
+    try { await api('/api/rules/' + id, 'DELETE'); ok++; } catch (e) { fail++; }
+  }
+  toast(ok ? ('已删除 ' + ok + ' 条' + (fail ? '（失败 ' + fail + '）' : '')) : ('失败 ' + fail + ' 条'), fail ? 'warning' : 'success');
+  setTimeout(function() { location.reload(); }, 800);
+}
+
+function resetForm() {
+  document.getElementById('f-id').value = '';
+  document.getElementById('f-name').value = '';
+  document.getElementById('f-protocol').value = 'udp';
+  document.getElementById('f-listen-ip').value = '0.0.0.0/0';
+  document.getElementById('f-listen-port').value = '51620';
+  document.getElementById('f-target-ip').value = '';
+  document.getElementById('f-target-port').value = '51620';
+  document.getElementById('f-description').value = '';
+  document.getElementById('f-enabled').checked = true;
+}
+function showAdd() {
+  resetForm();
+  document.getElementById('modal-title').textContent = '添加规则';
+  new bootstrap.Modal('#ruleModal').show();
+  setTimeout(function() { document.getElementById('f-name').focus(); }, 300);
+}
+function parseAddr(s) {
+  const i = s.lastIndexOf(':');
+  if (i < 0) return [s, ''];
+  return [s.slice(0, i), s.slice(i + 1)];
+}
+function editRule(id) {
+  const r = RULE_MAP.get(id);
+  if (!r) { toast('规则不存在', 'error'); return; }
+  resetForm();
+  document.getElementById('modal-title').textContent = '编辑规则 #' + id;
+  document.getElementById('f-id').value = id;
+  document.getElementById('f-name').value = r.name;
+  document.getElementById('f-protocol').value = r.protocol;
+  const la = parseAddr(r.listen);
+  document.getElementById('f-listen-ip').value = la[0];
+  document.getElementById('f-listen-port').value = la[1];
+  const ta = parseAddr(r.target);
+  document.getElementById('f-target-ip').value = ta[0];
+  document.getElementById('f-target-port').value = ta[1];
+  document.getElementById('f-description').value = r.description || '';
+  document.getElementById('f-enabled').checked = r.enabled;
+  new bootstrap.Modal('#ruleModal').show();
+}
+function cloneRule(id) {
+  const r = RULE_MAP.get(id);
+  if (!r) return;
+  editRule(id);
+  document.getElementById('f-id').value = '';
+  document.getElementById('modal-title').textContent = '复制规则 #' + id + ' → 新建';
+  document.getElementById('f-name').value = r.name + ' (副本)';
+}
+function validateForm(body) {
+  if (!body.name) return '名称不能为空';
+  if (!/^[a-zA-Z0-9_\-\s\u4e00-\u9fa5]+$/.test(body.name)) return '名称含非法字符';
+  if (!body.target_ip) return '目标 IP 不能为空';
+  if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(body.target_ip)) return '目标 IP 格式不正确';
+  const segs = body.target_ip.split('.').map(Number);
+  if (segs.some(function(n) { return n < 0 || n > 255; })) return '目标 IP 每段须 0-255';
+  if (!(body.listen_port >= 1 && body.listen_port <= 65535)) return '监听端口须 1-65535';
+  if (!(body.target_port >= 1 && body.target_port <= 65535)) return '目标端口须 1-65535';
+  return null;
+}
+async function saveRule() {
+  const body = {
+    name: document.getElementById('f-name').value.trim(),
+    protocol: document.getElementById('f-protocol').value,
+    listen_ip: document.getElementById('f-listen-ip').value.trim() || '0.0.0.0/0',
+    listen_port: parseInt(document.getElementById('f-listen-port').value, 10),
+    target_ip: document.getElementById('f-target-ip').value.trim(),
+    target_port: parseInt(document.getElementById('f-target-port').value, 10),
+    description: document.getElementById('f-description').value.trim(),
+    enabled: document.getElementById('f-enabled').checked,
+  };
+  const err = validateForm(body);
+  if (err) { toast(err, 'warning'); return; }
+  const id = document.getElementById('f-id').value;
+  const btn = document.getElementById('btn-save');
+  btn.disabled = true;
+  document.getElementById('save-spinner').classList.remove('d-none');
+  document.getElementById('save-text').textContent = '保存中';
+  try {
+    if (id) { await api('/api/rules/' + id, 'PUT', body); toast('规则 #' + id + ' 已更新', 'success'); }
+    else { const r = await api('/api/rules', 'POST', body); toast('规则 #' + r.data.rule_id + ' 已添加', 'success'); }
+    bootstrap.Modal.getInstance(document.getElementById('ruleModal')).hide();
+    setTimeout(function() { location.reload(); }, 600);
+  } catch (e) {
+    toast('保存失败：' + e.message, 'error');
+  } finally {
+    btn.disabled = false;
+    document.getElementById('save-spinner').classList.add('d-none');
+    document.getElementById('save-text').textContent = '保存';
+  }
+}
+async function toggleRule(id, enabled) {
+  try {
+    await api('/api/rules/' + id + '/toggle', 'POST', { enabled: enabled });
+    toast('规则 #' + id + ' 已' + (enabled ? '启用' : '禁用'), 'success');
+    setTimeout(function() { location.reload(); }, 500);
+  } catch (e) { toast('操作失败：' + e.message, 'error'); }
+}
+function delRule(id) {
+  const m = new bootstrap.Modal('#confirmModal');
+  document.getElementById('confirm-body').innerHTML = '确定删除 <strong>规则 #' + id + '</strong> 吗？';
+  m.show();
+  document.getElementById('confirm-ok').onclick = async function() {
+    try {
+      await api('/api/rules/' + id, 'DELETE');
+      m.hide();
+      toast('规则 #' + id + ' 已删除', 'success');
+      setTimeout(function() { location.reload(); }, 500);
+    } catch (e) { toast('删除失败：' + e.message, 'error'); }
+  };
+}
+async function reloadAll() {
+  const m = new bootstrap.Modal('#confirmModal');
+  document.getElementById('confirm-body').textContent = '重新加载所有 iptables 规则？';
+  m.show();
+  document.getElementById('confirm-ok').onclick = async function() {
+    try {
+      await api('/api/rules/reload', 'POST');
+      m.hide();
+      toast('已重新加载', 'success');
+    } catch (e) { toast('重载失败：' + e.message, 'error'); }
+  };
+}
+function exportRules() {
+  const payload = { exported_at: new Date().toISOString(), relay_version: 'v6', rules: ALL_RULES };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'wg-relay-rules-' + new Date().toISOString().slice(0, 10) + '.json';
+  a.click();
+  URL.revokeObjectURL(url);
+  toast('规则已导出', 'success');
+}
+function showChangePassword() {
+  document.getElementById('confirm-body').innerHTML =
+    '<div class="mb-3"><label class="form-label">原密码</label><input type="password" class="form-control" id="pwd-old"></div>' +
+    '<div class="mb-3"><label class="form-label">新密码（≥6 位）</label><input type="password" class="form-control" id="pwd-new"></div>' +
+    '<div class="mb-3"><label class="form-label">确认新密码</label><input type="password" class="form-control" id="pwd-confirm"></div>';
+  const m = new bootstrap.Modal('#confirmModal');
+  m.show();
+  document.getElementById('confirm-ok').className = 'btn btn-primary';
+  document.getElementById('confirm-ok').textContent = '修改';
+  document.getElementById('confirm-ok').onclick = async function() {
+    const oldPwd = document.getElementById('pwd-old').value;
+    const newPwd = document.getElementById('pwd-new').value;
+    const cnf = document.getElementById('pwd-confirm').value;
+    if (newPwd.length < 6) { toast('新密码至少 6 位', 'warning'); return; }
+    if (newPwd !== cnf) { toast('两次输入不一致', 'warning'); return; }
+    try {
+      await api('/api/auth/password', 'POST', { old_password: oldPwd, new_password: newPwd });
+      m.hide();
+      toast('密码已修改，请重新登录', 'success');
+      setTimeout(function() { location.href = '/logout'; }, 1500);
+    } catch (e) { toast('修改失败：' + e.message, 'error'); }
+  };
+}
+
+document.addEventListener('keydown', function(e) {
+  if ((e.ctrlKey || e.metaKey) && e.key === '/') {
+    e.preventDefault();
+    document.getElementById('search-input').focus();
+  }
+  if (e.key === 'Enter' && e.target.closest('#ruleModal') && e.target.tagName !== 'TEXTAREA') {
+    e.preventDefault();
+    saveRule();
+  }
+});
+
+refreshStatus();
+refreshStats();
+setInterval(refreshStatus, 3000);
+setInterval(refreshStats, 2000);
+applyFilterSort();
+</script>
+{% endblock %}

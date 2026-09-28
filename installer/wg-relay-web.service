@@ -1,0 +1,22 @@
+[Unit]
+Description=WireGuard Relay Web Management
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=__WEB_DIR__
+ExecStart=__VENV__/bin/gunicorn \
+    --workers 1 \
+    --threads 8 \
+    --bind 127.0.0.1:__WEB_PORT__ \
+    --access-logfile - \
+    --error-logfile - \
+    "wgrelay.web:create_app()"
+Restart=always
+RestartSec=3
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,35 @@
+wg-relay/
+├── VERSION
+├── pyproject.toml
+├── Makefile
+├── README.md
+├── install.sh
+├── .pre-commit-config.yaml
+├── .github/
+│   ├── workflows/{ci,release,security}.yml
+│   └── dependabot.yml
+├── src/wgrelay/
+│   ├── __init__.py, __main__.py, config.py, errors.py
+│   ├── models.py, store.py, iptables.py, stats.py, system.py
+│   ├── logging.py, use_cases.py, container.py, cli.py
+│   └── web/
+│       ├── __init__.py, auth.py, middleware.py, routes.py
+│       └── templates/{base,login,dashboard,error}.html
+├── installer/
+│   ├── lib.sh
+│   ├── nginx-http.conf.tpl
+│   ├── nginx-ssl.conf.tpl
+│   └── wg-relay-web.service
+├── scripts/
+│   ├── migrate-v5-to-v6.py
+│   └── migrate-v5-to-v6.sh
+├── tests/
+│   ├── conftest.py
+│   ├── test_models.py
+│   ├── test_use_cases.py
+│   ├── test_store.py
+│   ├── test_iptables.py
+│   ├── test_api.py
+│   └── test_migration.py
+└── docs/
+    └── runbook.md
