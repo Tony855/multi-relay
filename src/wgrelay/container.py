@@ -80,4 +80,4 @@ class Container:
         return uc.GetStats(self.collector)
 
     def health_check(self) -> uc.HealthCheck:
-        return uc.HealthCheck(self.system)
+        return uc.HealthCheck(self.system, self.store, self.iptables)

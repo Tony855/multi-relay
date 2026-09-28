@@ -1,7 +1,10 @@
-"""配置加载：从环境变量 + 默认值。"""
+"""配置加载：环境变量 + 默认值，路径从 config_dir 派生。"""
+
+from __future__ import annotations
 
 from pathlib import Path
-from pydantic import Field
+
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,13 +16,16 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # 路径
+    # 根路径
     config_dir: Path = Path("/etc/wg-relay")
-    rules_file: Path = Path("/etc/wg-relay/rules.json")
-    log_file: Path = Path("/var/log/wg-relay.log")
-    audit_file: Path = Path("/var/log/wg-relay-audit.log")
-    secret_key_file: Path = Path("/etc/wg-relay/.secret_key")
-    credentials_file: Path = Path("/etc/wg-relay/.credentials")
+    log_dir: Path = Path("/var/log")
+
+    # 可选显式覆盖（为 None 时从 config_dir/log_dir 派生）
+    rules_file: Path | None = None
+    secret_key_file: Path | None = None
+    credentials_file: Path | None = None
+    log_file: Path | None = None
+    audit_file: Path | None = None
 
     # iptables
     chain_filter: str = "WG_RELAY"
@@ -39,9 +45,24 @@ class Settings(BaseSettings):
     stats_interval_seconds: float = 1.0
     stats_history_size: int = 60
 
+    @model_validator(mode="after")
+    def _derive_paths(self) -> "Settings":
+        """凡是没显式指定的路径，从 config_dir / log_dir 派生。"""
+        if self.rules_file is None:
+            self.rules_file = self.config_dir / "rules.json"
+        if self.secret_key_file is None:
+            self.secret_key_file = self.config_dir / ".secret_key"
+        if self.credentials_file is None:
+            self.credentials_file = self.config_dir / ".credentials"
+        if self.log_file is None:
+            self.log_file = self.log_dir / "wg-relay.log"
+        if self.audit_file is None:
+            self.audit_file = self.log_dir / "wg-relay-audit.log"
+        return self
+
     def ensure_dirs(self) -> None:
         self.config_dir.mkdir(parents=True, exist_ok=True)
-        self.log_file.parent.mkdir(parents=True, exist_ok=True)
+        self.log_dir.mkdir(parents=True, exist_ok=True)
 
 
 def load_settings() -> Settings:

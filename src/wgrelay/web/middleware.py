@@ -19,7 +19,29 @@ def register_middleware(app: Flask) -> None:
 
     @app.after_request
     def _after(response):
-        response.headers["X-Request-ID"] = getattr(g, "request_id", "")
+        rid = getattr(g, "request_id", "")
+        response.headers["X-Request-ID"] = rid
+
+        # 访问日志（跳过静态资源/健康检查的噪音）
+        path = request.path
+        if not path.startswith("/static/") and path != "/api/system/health":
+            try:
+                elapsed_ms = round(
+                    (time.monotonic() - g.start_time) * 1000, 1
+                )
+                logger = app.config["CONTAINER"].logger
+                logger.info(
+                    "http.access",
+                    method=request.method,
+                    path=path,
+                    status=response.status_code,
+                    elapsed_ms=elapsed_ms,
+                    request_id=rid,
+                    remote=request.remote_addr,
+                )
+            except Exception:
+                pass
+
         return response
 
     @app.errorhandler(DomainError)

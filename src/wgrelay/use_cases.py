@@ -182,17 +182,36 @@ class ToggleRule:
         if not rule:
             raise RuleNotFound(rule_id)
 
+        if rule.enabled == enabled:
+            return  # 幂等
+
         now = datetime.utcnow()
+        new = rule.enable(now) if enabled else rule.disable(now)
+
+        # 1. 先改 iptables（这是可回滚的）
         if enabled:
-            new = rule.enable(now)
             self._ipt.apply(new)
-            self._store.update(new)
         else:
             self._ipt.remove(rule)
-            self._store.update(rule.disable(now))
 
-        self._log.info("rule.toggled", rule_id=rule_id, enabled=enabled, actor=actor)
-        self._audit.record(actor, "toggle", "rule", rule_id, enabled=enabled)
+        # 2. 再改 store；失败时回滚 iptables
+        try:
+            self._store.update(new)
+        except Exception:
+            try:
+                if enabled:
+                    self._ipt.remove(new)
+                else:
+                    self._ipt.apply(rule)
+            except Exception:
+                self._log.error("rollback.failed", rule_id=rule_id,
+                                action="toggle")
+            raise
+
+        self._log.info("rule.toggled", rule_id=rule_id,
+                       enabled=enabled, actor=actor)
+        self._audit.record(actor, "toggle", "rule", rule_id,
+                           enabled=enabled)
 
 
 class ListRules:
@@ -230,12 +249,46 @@ class GetStats:
 
 
 class HealthCheck:
-    def __init__(self, system: SystemInfo):
+    def __init__(
+        self,
+        system: SystemInfo,
+        store: RuleStore | None = None,
+        ipt: IptablesGateway | None = None,
+    ):
         self._system = system
+        self._store = store
+        self._ipt = ipt
 
     def execute(self) -> dict:
-        return {
+        import time
+        result: dict = {
+            "ok": True,
+            "ts": time.time(),
             "cpu_percent": self._system.get_status().cpu_percent,
             "web_active": self._system.service_active("wg-relay-web"),
             "nginx_active": self._system.service_active("nginx"),
         }
+
+        if self._store is not None:
+            try:
+                rules = self._store.all()
+                result["rule_count"] = len(rules)
+                result["rule_enabled_count"] = sum(
+                    1 for r in rules if r.enabled
+                )
+            except Exception as e:
+                result["ok"] = False
+                result["store_error"] = str(e)
+
+        if self._ipt is not None:
+            try:
+                self._ipt.counters("__health_check_probe__")
+                result["iptables_chain_ok"] = True
+            except Exception as e:
+                result["ok"] = False
+                result["iptables_error"] = str(e)
+
+        if not result["web_active"]:
+            result["ok"] = False
+
+        return result
